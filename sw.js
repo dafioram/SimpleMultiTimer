@@ -1,7 +1,8 @@
 // Bump this when the list of FILES changes. Code updates no longer need a
 // bump: pages and scripts are fetched network-first, so new versions are
 // picked up on the next load while online.
-const CACHE_NAME = "multi-timer-v4";
+const CACHE_PREFIX = "multi-timer-";
+const CACHE_NAME = CACHE_PREFIX + "v5";
 
 const basePath = self.location.pathname.replace('/sw.js', '');
 
@@ -30,7 +31,7 @@ self.addEventListener("activate", event => {
         caches.keys()
             .then(keys => Promise.all(
                 keys
-                    .filter(key => key !== CACHE_NAME)
+                    .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
                     .map(key => caches.delete(key))
             ))
             .then(() => self.clients.claim())
@@ -41,10 +42,11 @@ self.addEventListener("activate", event => {
 // when offline OR when the server answers with an error (e.g. a 404 because
 // the site was taken down) so the installed app keeps working.
 async function fromCache(request) {
-    const cached = await caches.match(request, { ignoreSearch: true });
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request, { ignoreSearch: true });
     if (cached) return cached;
     if (request.mode === "navigate") {
-        return caches.match(`${basePath}/index.html`);
+        return cache.match(`${basePath}/index.html`);
     }
 }
 
@@ -70,14 +72,16 @@ async function networkFirst(request) {
 
 // Cache first for images, which rarely change.
 async function cacheFirst(request) {
-    const cached = await caches.match(request);
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request);
     return cached || fetch(request);
 }
 
 self.addEventListener("fetch", event => {
     const { request } = event;
     if (request.method !== "GET") return;
-    if (new URL(request.url).origin !== self.location.origin) return;
+    const url = new URL(request.url);
+    if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
 
     event.respondWith(
         request.destination === "image" ? cacheFirst(request) : networkFirst(request)
